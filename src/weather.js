@@ -1,5 +1,3 @@
-const { EnvironmentModuleGraph } = require("vite");
-
 const cityName = document.querySelector("#cityName");
 const CityWeatherStatus = document.querySelector("#weatherState");
 const cityTemp = document.querySelector("#temp");
@@ -222,7 +220,7 @@ function getUserLocation() {
 }
 
 
-const UNSPLASH_KEY = env.UNSPLASH_KEY; 
+const UNSPLASH_KEY = import.meta.env.VITE_UNSPLASH_KEY; 
 
 const bgContainer = document.querySelector(".fixed"); // Selects your background div
 
