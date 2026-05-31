@@ -1,3 +1,5 @@
+const { EnvironmentModuleGraph } = require("vite");
+
 const cityName = document.querySelector("#cityName");
 const CityWeatherStatus = document.querySelector("#weatherState");
 const cityTemp = document.querySelector("#temp");
@@ -29,7 +31,7 @@ async function searchCityOptions(query) {
         const data = await response.json();
 
         // Clear previous options & Hide list initially
-        optionsList.innerHTML = ""; 
+        optionsList.innerHTML = "";
         optionsList.classList.add("hidden");
 
         if (!data.results) {
@@ -63,7 +65,6 @@ async function searchCityOptions(query) {
 
             optionsList.appendChild(li);
         });
-
     } catch (error) {
         console.log("Search error:", error);
     }
@@ -212,7 +213,7 @@ function getUserLocation() {
                 console.error("Location permission denied or error:", error);
                 //default
                 loadWeather(28.61, 77.20, "New Delhi", "IN");
-                updateUIState("error"); // Or show the search screen
+                updateUIState("error"); // Or show the search screen.
             }
         );
     } else {
@@ -221,7 +222,7 @@ function getUserLocation() {
 }
 
 
-const UNSPLASH_KEY = "PDiav14ebjtI2gc04t_QSKqOjGvLpHvuTU138HYyGZ8"; 
+const UNSPLASH_KEY = env.UNSPLASH_KEY; 
 
 const bgContainer = document.querySelector(".fixed"); // Selects your background div
 
