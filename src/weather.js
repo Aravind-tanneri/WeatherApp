@@ -18,6 +18,47 @@ const weatherDetails = document.querySelector("#details"); // The main weather i
 
 const myLocBtn=document.querySelector("#myloc");
 
+// --- UTILITIES (Debounce & Toast Notification) ---
+function debounce(func, delay) {
+    let timeoutId;
+    return (...args) => {
+        clearTimeout(timeoutId);
+        timeoutId = setTimeout(() => func(...args), delay);
+    };
+}
+
+function showToast(message, type = "error") {
+    let toastContainer = document.querySelector("#toastContainer");
+    if (!toastContainer) {
+        toastContainer = document.createElement("div");
+        toastContainer.id = "toastContainer";
+        toastContainer.className = "fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none";
+        document.body.appendChild(toastContainer);
+    }
+
+    const toast = document.createElement("div");
+    const bgColor = type === "error" ? "bg-red-500/90" : "bg-green-500/90";
+    toast.className = `px-4 py-3 text-white text-sm font-medium rounded-lg shadow-xl backdrop-blur-md border border-white/20 transition-all duration-300 transform translate-y-5 opacity-0 pointer-events-auto flex items-center gap-2 ${bgColor}`;
+    
+    const icon = type === "error" ? "⚠️" : "ℹ️";
+    toast.innerHTML = `<span>${icon}</span> <span>${message}</span>`;
+    
+    toastContainer.appendChild(toast);
+
+    setTimeout(() => {
+        toast.classList.remove("opacity-0", "translate-y-5");
+        toast.classList.add("opacity-100", "translate-y-0");
+    }, 10);
+
+    setTimeout(() => {
+        toast.classList.remove("opacity-100", "translate-y-0");
+        toast.classList.add("opacity-0", "translate-y-5");
+        setTimeout(() => {
+            toast.remove();
+        }, 300);
+    }, 3500);
+}
+
 // --- 1. SEARCH FUNCTION (Finds list of cities) ---
 async function searchCityOptions(query) {
     if(!query) return;
@@ -34,6 +75,7 @@ async function searchCityOptions(query) {
 
         if (!data.results) {
             console.log("City not found!");
+            showToast("City not found. Try searching with another name.");
             updateUIState("error");
             return;
         }
@@ -65,6 +107,7 @@ async function searchCityOptions(query) {
         });
     } catch (error) {
         console.log("Search error:", error);
+        showToast("Search failed. Please check your network connection.");
     }
 }
 
@@ -91,6 +134,7 @@ async function loadWeather(lat, lon, name, countryCode, isMyLoc=false) {
     } catch (error) {
         updateUIState("error");
         console.log("Weather fetch error:", error);
+        showToast("Failed to fetch weather details. Please try again.");
     }finally{
         if(!isMyLoc){
             myLocBtn.classList.remove("hidden");
@@ -135,24 +179,20 @@ document.addEventListener("click", (e) => {
 
 // --- AUTOCOMPLETE LOGIC ---
 
-let timeoutId; // Variable to store the timer
+const debouncedSearchCity = debounce((query) => {
+    searchCityOptions(query);
+}, 500);
 
 searchBar.addEventListener("input", (e) => {
     const query = e.target.value.trim();
 
-    // 1. If input is empty, hide the list immediately
+    // If input is empty, hide the list immediately
     if (query.length === 0) {
         optionsList.classList.add("hidden");
-        return; // Stop here
+        return;
     }
 
-    // 2. Clear the previous timer (cancels the previous search if you kept typing)
-    clearTimeout(timeoutId);
-
-    // 3. Set a new timer to wait 500ms before searching
-    timeoutId = setTimeout(() => {
-        searchCityOptions(query);
-    }, 500); 
+    debouncedSearchCity(query);
 });
 
 function updateUIState(state) {
@@ -203,15 +243,16 @@ function getUserLocation() {
 
                 } catch (error) {
                     console.error("Error finding city name:", error);
+                    showToast("Could not find location name. Loading coordinates...", "info");
                     // Fallback: Load weather anyway, just call it "My Location"
                     loadWeather(latitude, longitude, "My Location", "",true);
                 }
             },
             (error) => {
                 console.error("Location permission denied or error:", error);
-                //default
+                showToast("Location access denied. Loading default location (New Delhi)...", "info");
+                // Fallback: load default city weather
                 loadWeather(28.61, 77.20, "New Delhi", "IN");
-                updateUIState("error"); // Or show the search screen.
             }
         );
     } else {
