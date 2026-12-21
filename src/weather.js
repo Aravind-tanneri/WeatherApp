@@ -1,3 +1,5 @@
+import 'vanilla-tilt';
+
 const cityName = document.querySelector("#cityName");
 const CityWeatherStatus = document.querySelector("#weatherState");
 const cityTemp = document.querySelector("#temp");
@@ -52,8 +54,11 @@ function showToast(message, type = "error") {
     const bgColor = type === "error" ? "bg-red-500/90" : "bg-green-500/90";
     toast.className = `px-4 py-3 text-white text-sm font-medium rounded-lg shadow-xl backdrop-blur-md border border-white/20 transition-all duration-300 transform translate-y-5 opacity-0 pointer-events-auto flex items-center gap-2 ${bgColor}`;
     
-    const icon = type === "error" ? "⚠️" : "ℹ️";
-    toast.innerHTML = `<span>${icon}</span> <span>${message}</span>`;
+    const iconEl = document.createElement("span");
+    iconEl.textContent = type === "error" ? "⚠️" : "ℹ️";
+    const msgEl = document.createElement("span");
+    msgEl.textContent = message;
+    toast.append(iconEl, msgEl);
     
     toastContainer.appendChild(toast);
 
@@ -71,14 +76,26 @@ function showToast(message, type = "error") {
     }, 3500);
 }
 
+let searchAbortController = null;
+
 // --- 1. SEARCH FUNCTION (Finds list of cities) ---
 async function searchCityOptions(query) {
-    if(!query) return;
+    const trimmedQuery = query.trim();
+    if (!trimmedQuery) return;
+
+    // Cancel any in-flight geocoding request to prevent stale results overwriting newer ones.
+    if (searchAbortController) {
+        searchAbortController.abort();
+    }
+    searchAbortController = new AbortController();
 
     try {
         // Fetch 15 results so user can choose
-        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${query}&count=15&language=en&format=json`;
-        const response = await fetch(geoUrl);
+        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmedQuery)}&count=15&language=en&format=json`;
+        const response = await fetch(geoUrl, { signal: searchAbortController.signal });
+        if (!response.ok) {
+            throw new Error(`Geocoding request failed: ${response.status}`);
+        }
         const data = await response.json();
 
         // Clear previous options & Hide list initially
@@ -103,7 +120,12 @@ async function searchCityOptions(query) {
             
             // Text: "Goa, Maharashtra (IN)"
             const region = city.admin1 ? `, ${city.admin1}` : "";
-            li.innerHTML = `<span>${city.name}${region}</span> <span class="text-xs opacity-50 font-mono">${city.country_code}</span>`;
+            const labelEl = document.createElement("span");
+            labelEl.textContent = `${city.name}${region}`;
+            const codeEl = document.createElement("span");
+            codeEl.className = "text-xs opacity-50 font-mono";
+            codeEl.textContent = city.country_code || "";
+            li.append(labelEl, codeEl);
             
             // CLICK EVENT: When user clicks this option
             li.addEventListener("click", () => {
@@ -118,6 +140,7 @@ async function searchCityOptions(query) {
             optionsList.appendChild(li);
         });
     } catch (error) {
+        if (error.name === "AbortError") return;
         console.log("Search error:", error);
         showToast("Search failed. Please check your network connection.");
     }
@@ -127,20 +150,25 @@ async function searchCityOptions(query) {
 async function loadWeather(lat, lon, name, countryCode, isMyLoc=false) {
     try {
         updateUIState("loading");
+        // Start background fetch concurrently since city name is already known.
+        updateBackground(name);
+
         const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=precipitation_probability_max,weather_code&current=temperature_2m,relative_humidity_2m,wind_speed_10m`;
         const weatherResponse = await fetch(weatherUrl);
+        if (!weatherResponse.ok) {
+            throw new Error(`Weather request failed: ${weatherResponse.status}`);
+        }
         const weatherData = await weatherResponse.json();
 
         // DOM Updates
-        cityName.textContent = name + ", " + countryCode;
-        flag.src = `https://flagsapi.com/${countryCode}/shiny/64.png`;
+        cityName.textContent = countryCode ? `${name}, ${countryCode}` : name;
+        flag.src = countryCode ? `https://flagsapi.com/${countryCode}/shiny/64.png` : "";
         
         CityWeatherStatus.textContent = getWeatherStatus(weatherData.daily.weather_code[0]);
         cityTemp.textContent = weatherData.current.temperature_2m + "°C";
         cityHumidity.textContent = weatherData.current.relative_humidity_2m + "%";
         cityRain.textContent = weatherData.daily.precipitation_probability_max[0] + "%";
         cityWind.textContent = weatherData.current.wind_speed_10m + " kmph";
-        updateBackground(name);
         updateUIState("success");
 
     } catch (error) {
@@ -251,6 +279,9 @@ function getUserLocation() {
                     const reverseGeoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`;
                     
                     const response = await fetch(reverseGeoUrl);
+                    if (!response.ok) {
+                        throw new Error(`Reverse geocoding failed: ${response.status}`);
+                    }
                     const data = await response.json();
 
                     // Extract city and country
@@ -279,9 +310,6 @@ function getUserLocation() {
         alert("Geolocation is not supported by this browser.");
     }
 }
-
-
-const bgContainer = document.querySelector(".fixed"); // Selects your background div
 
 
 async function updateBackground(query) {
