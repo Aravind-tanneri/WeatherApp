@@ -27,6 +27,18 @@ function debounce(func, delay) {
     };
 }
 
+function throttle(func, limit) {
+    let inThrottle = false;
+    return (...args) => {
+        if (inThrottle) return;
+        func(...args);
+        inThrottle = true;
+        setTimeout(() => {
+            inThrottle = false;
+        }, limit);
+    };
+}
+
 function showToast(message, type = "error") {
     let toastContainer = document.querySelector("#toastContainer");
     if (!toastContainer) {
@@ -158,15 +170,23 @@ function getWeatherStatus(code) {
 
 // --- EVENT LISTENERS ---
 
+const throttledSearchCity = throttle((query) => {
+    searchCityOptions(query);
+}, 1000);
+
+const throttledGetUserLocation = throttle(() => {
+    getUserLocation();
+}, 2000);
+
 // Search when clicking icon
 searchIcon.addEventListener("click", () => {
-    searchCityOptions(searchBar.value);
+    throttledSearchCity(searchBar.value);
 });
 
 // Search when pressing Enter
 searchBar.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
-        searchCityOptions(searchBar.value);
+        throttledSearchCity(searchBar.value);
     }
 });
 
@@ -326,7 +346,7 @@ function crossFadeBackground(imageUrl) {
     }
 }
 
-myLocBtn.addEventListener("click",(e)=>{getUserLocation()})
+myLocBtn.addEventListener("click", throttledGetUserLocation)
 
 // Run this when the page loads
 window.addEventListener("load", getUserLocation);
