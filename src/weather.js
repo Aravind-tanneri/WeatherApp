@@ -261,23 +261,18 @@ function getUserLocation() {
 }
 
 
-const UNSPLASH_KEY = import.meta.env.VITE_UNSPLASH_KEY; 
-
 const bgContainer = document.querySelector(".fixed"); // Selects your background div
 
 
 async function updateBackground(query) {
     try {
-        // 'orientation=landscape' ensures it fits a desktop screen
-        const url = `https://api.unsplash.com/search/photos?page=1&query=${query} famous landmark architecture tourism&client_id=${UNSPLASH_KEY}&orientation=landscape&per_page=1`;
-        
-        const response = await fetch(url);
-        const data = await response.json();
+        const response = await fetch(`/api/background?query=${encodeURIComponent(query)}`);
+        if (!response.ok) return;
+
+        const { imageUrl } = await response.json();
 
         // Check if we found an image
-        if (data.results && data.results.length > 0) {
-            const imageUrl = data.results[0].urls.full;
-            
+        if (imageUrl) {
             // Call the animation function
             crossFadeBackground(imageUrl);
         }

@@ -21,6 +21,7 @@ https://github.com/user-attachments/assets/2970a21a-ed66-4f23-8c6d-1dbc8a9e042f
 - **Frontend:** HTML5, JavaScript (ES6+)
 - **Styling:** [Tailwind CSS v4](https://tailwindcss.com/)
 - **Bundler:** [Vite](https://vitejs.dev/)
+- **Serverless Proxy:** [Vercel Functions](https://vercel.com/docs/functions) (`api/background.js`)
 - **Libraries:**
   - `vanilla-tilt` (for 3D card effects)
 
@@ -32,13 +33,13 @@ This project aggregates data from several free APIs:
    - *Geocoding API:* To convert city names into Latitude/Longitude.
    - *Weather API:* To get forecast and current weather data.
 2. **[Unsplash API](https://unsplash.com/developers):**
-   - Fetches high-quality landscape photos of the searched city for the background.
+   - Fetches high-quality landscape photos of the searched city for the background via the `/api/background` serverless proxy (`api/background.js`), keeping `UNSPLASH_KEY` server-side with 24h edge caching.
 3. **[BigDataCloud](https://www.bigdatacloud.com/):**
    - *Reverse Geocoding:* Converts your GPS coordinates (Lat/Lon) into a readable City/Country name.
 4. **[FlagsAPI](https://flagsapi.com/):**
    - Displays the country flag for the searched location.
 
-## 🏗️ Architecture & State 
+## 🏗️ Architecture & State Diagram
 
 ### Application & API State Diagram
 
@@ -62,7 +63,7 @@ stateDiagram-v2
         [*] --> WeatherFetch
         WeatherFetch: Open-Meteo Forecast API (current + daily)
         WeatherFetch --> ApplyVisuals: Response OK
-        ApplyVisuals: Update DOM, FlagsAPI PNG, Unsplash API (1.5s cross-fade)
+        ApplyVisuals: Update DOM, FlagsAPI PNG, /api/background proxy (1.5s cross-fade)
     }
 
     LoadingWeather --> WeatherDisplayed: updateUIState("success")
@@ -91,6 +92,10 @@ flowchart LR
         Geo["Browser Geolocation API\n(navigator.geolocation)"]
     end
 
+    subgraph Serverless ["Vercel Serverless Function"]
+        Proxy["/api/background (api/background.js)\n(Reads UNSPLASH_KEY server-side)"]
+    end
+
     subgraph ExternalAPIs ["External APIs"]
         OMGeo["Open-Meteo Geocoding API\n(city -> lat/lon, count=15)"]
         OMWeather["Open-Meteo Forecast API\n(temp, humidity, wind, rain, WMO code)"]
@@ -105,12 +110,14 @@ flowchart LR
     Logic -->|reverse geocode| BDC
     Logic -->|autocomplete search| OMGeo
     Logic -->|fetch weather| OMWeather
-    Logic -->|"fetch photo (VITE_UNSPLASH_KEY)"| Unsplash
+    Logic -->|GET /api/background?query=...| Proxy
+    Proxy -->|"fetch photo (UNSPLASH_KEY)"| Unsplash
     Logic -->|flag img src| Flags
     OMGeo -->|city options| Logic
     BDC -->|city & country| Logic
     OMWeather -->|weather data| Logic
-    Unsplash -->|image URL| Logic
+    Unsplash -->|image URL| Proxy
+    Proxy -->|"{ imageUrl }"| Logic
     Logic -->|DOM updates & cross-fade| UI
 ```
 
@@ -136,7 +143,17 @@ Follow these instructions to set up the project locally.
    ```bash
    npm install
    ```
-3. **Run the development server:**
+3. **Configure environment variables:**
+
+   Copy `.env.example` to `.env` and add your Unsplash Access Key (do **not** use the `VITE_` prefix):
+
+   ```env
+   UNSPLASH_KEY=your_unsplash_access_key
+   ```
+
+   On Vercel, add `UNSPLASH_KEY` under **Project Settings → Environment Variables**.
+
+4. **Run the development server:**
 
    ```bash
    npm run dev
@@ -144,10 +161,20 @@ Follow these instructions to set up the project locally.
 
    Open your browser and navigate to `http://localhost:5173`.
 
+   > `npm run dev` also serves `/api/background` locally via the dev middleware in `vite.config.js`. You can optionally use `vercel dev` if you have the Vercel CLI installed.
+
 ### Building for Production
 
 To create an optimized build for deployment:
 
 ```bash
 npm run build
+```
+
+### Deployment (Vercel)
+
+Deploy with the Vercel CLI (or connect the GitHub repository in the Vercel dashboard) with `UNSPLASH_KEY` configured in **Project Settings → Environment Variables**:
+
+```bash
+vercel --prod
 ```
