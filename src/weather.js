@@ -1,380 +1,633 @@
-import 'vanilla-tilt';
+import "vanilla-tilt";
+import {
+  buildForecastDays,
+  formatTemperature,
+  formatWindSpeed,
+  getCityKey,
+  getWeatherStatus,
+  isCitySaved,
+  toggleSavedCity,
+} from "./weatherUtils.js";
 
+const DEFAULT_CITY = {
+  lat: 28.61,
+  lon: 77.2,
+  name: "New Delhi",
+  countryCode: "IN",
+};
+
+const STORAGE_KEYS = {
+  unit: "weatherapp_unit",
+  savedCities: "weatherapp_saved_cities",
+};
+
+// --- DOM REFERENCES ---
 const cityName = document.querySelector("#cityName");
-const CityWeatherStatus = document.querySelector("#weatherState");
+const cityWeatherStatus = document.querySelector("#weatherState");
 const cityTemp = document.querySelector("#temp");
+const cityFeelsLike = document.querySelector("#feelsLike");
 const cityHumidity = document.querySelector("#humidity");
 const cityRain = document.querySelector("#rain");
 const cityWind = document.querySelector("#wind");
+const searchForm = document.querySelector("#searchForm");
 const searchBar = document.querySelector("#searchBtn");
-const searchIcon = document.querySelector("#searchIcon");
 const flag = document.querySelector("#flag");
-
-// NEW: Select the options list we just added in HTML
 const optionsList = document.querySelector("#optionsList");
+const loadingScreen = document.querySelector("#loadingScreen");
+const notFoundScreen = document.querySelector("#notFoundScreen");
+const weatherDetails = document.querySelector("#details");
+const myLocBtn = document.querySelector("#myloc");
+const unitToggleBtn = document.querySelector("#unitToggle");
+const saveCityBtn = document.querySelector("#saveCityBtn");
+const savedCitiesSection = document.querySelector("#savedCitiesSection");
+const forecastSection = document.querySelector("#forecastSection");
+const forecastList = document.querySelector("#forecastList");
 
-// ... existing constants ...
-const loadingScreen = document.querySelector("[alt='loading...']");
-const notFoundScreen = document.querySelector("[alt='404 not found']");
-const weatherDetails = document.querySelector("#details"); // The main weather info div
+// --- STATE ---
+let currentUnit = loadStoredUnit();
+let savedCities = loadSavedCities();
+let currentCity = null;
+let currentWeatherPayload = null;
+let activeOptionIndex = -1;
+let currentOptions = [];
 
-const myLocBtn=document.querySelector("#myloc");
+let searchAbortController = null;
+let weatherAbortController = null;
+let backgroundAbortController = null;
+let activeBgUrl = null;
 
-// --- UTILITIES (Debounce & Toast Notification) ---
+// --- STORAGE HELPERS ---
+function loadStoredUnit() {
+  try {
+    const value = localStorage.getItem(STORAGE_KEYS.unit);
+    return value === "F" ? "F" : "C";
+  } catch {
+    return "C";
+  }
+}
+
+function saveStoredUnit(unit) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.unit, unit);
+  } catch {
+    // Ignore storage errors (e.g., private browsing quota)
+  }
+}
+
+function loadSavedCities() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.savedCities);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter(
+          (c) =>
+            c &&
+            typeof c.name === "string" &&
+            typeof c.lat === "number" &&
+            typeof c.lon === "number"
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function persistSavedCities(cities) {
+  try {
+    localStorage.setItem(STORAGE_KEYS.savedCities, JSON.stringify(cities));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+// --- UTILITIES ---
 function debounce(func, delay) {
-    let timeoutId;
-    return (...args) => {
-        clearTimeout(timeoutId);
-        timeoutId = setTimeout(() => func(...args), delay);
-    };
+  let timeoutId;
+  return (...args) => {
+    clearTimeout(timeoutId);
+    timeoutId = setTimeout(() => func(...args), delay);
+  };
 }
 
 function throttle(func, limit) {
-    let inThrottle = false;
-    return (...args) => {
-        if (inThrottle) return;
-        func(...args);
-        inThrottle = true;
-        setTimeout(() => {
-            inThrottle = false;
-        }, limit);
-    };
+  let inThrottle = false;
+  return (...args) => {
+    if (inThrottle) return;
+    func(...args);
+    inThrottle = true;
+    setTimeout(() => {
+      inThrottle = false;
+    }, limit);
+  };
 }
 
 function showToast(message, type = "error") {
-    let toastContainer = document.querySelector("#toastContainer");
-    if (!toastContainer) {
-        toastContainer = document.createElement("div");
-        toastContainer.id = "toastContainer";
-        toastContainer.className = "fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none";
-        document.body.appendChild(toastContainer);
-    }
+  let toastContainer = document.querySelector("#toastContainer");
+  if (!toastContainer) {
+    toastContainer = document.createElement("div");
+    toastContainer.id = "toastContainer";
+    toastContainer.setAttribute("role", "status");
+    toastContainer.setAttribute("aria-live", "polite");
+    toastContainer.className =
+      "fixed bottom-5 right-5 z-[100] flex flex-col gap-2 pointer-events-none max-w-[90vw]";
+    document.body.appendChild(toastContainer);
+  }
 
-    const toast = document.createElement("div");
-    const bgColor = type === "error" ? "bg-red-500/90" : "bg-green-500/90";
-    toast.className = `px-4 py-3 text-white text-sm font-medium rounded-lg shadow-xl backdrop-blur-md border border-white/20 transition-all duration-300 transform translate-y-5 opacity-0 pointer-events-auto flex items-center gap-2 ${bgColor}`;
-    
-    const iconEl = document.createElement("span");
-    iconEl.textContent = type === "error" ? "⚠️" : "ℹ️";
-    const msgEl = document.createElement("span");
-    msgEl.textContent = message;
-    toast.append(iconEl, msgEl);
-    
-    toastContainer.appendChild(toast);
+  const toast = document.createElement("div");
+  const bgColor = type === "error" ? "bg-red-600/95" : "bg-slate-800/95";
+  toast.className = `px-4 py-3 text-white text-sm font-medium rounded-lg shadow-xl backdrop-blur-md border border-white/20 transition-all duration-300 transform translate-y-5 opacity-0 pointer-events-auto flex items-center gap-2 ${bgColor}`;
 
-    setTimeout(() => {
-        toast.classList.remove("opacity-0", "translate-y-5");
-        toast.classList.add("opacity-100", "translate-y-0");
-    }, 10);
+  const iconEl = document.createElement("span");
+  iconEl.textContent = type === "error" ? "⚠️" : "ℹ️";
+  const msgEl = document.createElement("span");
+  msgEl.textContent = message;
+  toast.append(iconEl, msgEl);
 
-    setTimeout(() => {
-        toast.classList.remove("opacity-100", "translate-y-0");
-        toast.classList.add("opacity-0", "translate-y-5");
-        setTimeout(() => {
-            toast.remove();
-        }, 300);
-    }, 3500);
+  toastContainer.appendChild(toast);
+
+  requestAnimationFrame(() => {
+    toast.classList.remove("opacity-0", "translate-y-5");
+    toast.classList.add("opacity-100", "translate-y-0");
+  });
+
+  setTimeout(() => {
+    toast.classList.remove("opacity-100", "translate-y-0");
+    toast.classList.add("opacity-0", "translate-y-5");
+    setTimeout(() => toast.remove(), 300);
+  }, 3500);
 }
 
-let searchAbortController = null;
+function updateUIState(state) {
+  loadingScreen.classList.add("opacity-0");
+  notFoundScreen.classList.add("opacity-0");
+  weatherDetails.classList.add("opacity-0");
 
-// --- 1. SEARCH FUNCTION (Finds list of cities) ---
-async function searchCityOptions(query) {
-    const trimmedQuery = query.trim();
-    if (!trimmedQuery) return;
+  if (state === "loading") {
+    loadingScreen.classList.remove("opacity-0");
+  } else if (state === "error") {
+    notFoundScreen.classList.remove("opacity-0");
+  } else if (state === "success") {
+    weatherDetails.classList.remove("opacity-0");
+  }
+}
 
-    // Cancel any in-flight geocoding request to prevent stale results overwriting newer ones.
-    if (searchAbortController) {
-        searchAbortController.abort();
+function setOptionsOpen(isOpen) {
+  optionsList.classList.toggle("hidden", !isOpen);
+  searchBar.setAttribute("aria-expanded", String(isOpen));
+  if (!isOpen) {
+    activeOptionIndex = -1;
+    searchBar.removeAttribute("aria-activedescendant");
+  }
+}
+
+function highlightActiveOption() {
+  const items = optionsList.querySelectorAll("li");
+  items.forEach((item, index) => {
+    const isActive = index === activeOptionIndex;
+    item.setAttribute("aria-selected", String(isActive));
+    item.classList.toggle("bg-white/25", isActive);
+    if (isActive) {
+      searchBar.setAttribute("aria-activedescendant", item.id);
+      item.scrollIntoView({ block: "nearest" });
     }
-    searchAbortController = new AbortController();
+  });
+}
 
-    try {
-        // Fetch 15 results so user can choose
-        const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(trimmedQuery)}&count=15&language=en&format=json`;
-        const response = await fetch(geoUrl, { signal: searchAbortController.signal });
+// --- RENDERERS ---
+function updateUnitToggleLabel() {
+  unitToggleBtn.textContent = currentUnit === "C" ? "°C → °F" : "°F → °C";
+  unitToggleBtn.setAttribute(
+    "aria-label",
+    `Current unit is ${currentUnit === "C" ? "Celsius" : "Fahrenheit"}. Click to switch.`
+  );
+}
+
+function updateSaveButtonState() {
+  if (!currentCity) {
+    saveCityBtn.classList.add("hidden");
+    return;
+  }
+  saveCityBtn.classList.remove("hidden");
+  const saved = isCitySaved(savedCities, currentCity);
+  saveCityBtn.textContent = saved ? "★ Saved" : "☆ Save City";
+  saveCityBtn.setAttribute("aria-pressed", String(saved));
+  saveCityBtn.setAttribute(
+    "aria-label",
+    saved ? `Remove ${currentCity.name} from saved cities` : `Save ${currentCity.name}`
+  );
+}
+
+function renderSavedCities() {
+  savedCitiesSection.innerHTML = "";
+  if (savedCities.length === 0) {
+    savedCitiesSection.classList.add("hidden");
+    return;
+  }
+
+  savedCitiesSection.classList.remove("hidden");
+  savedCities.forEach((city) => {
+    const chip = document.createElement("div");
+    chip.className =
+      "flex items-center gap-1 bg-white/10 hover:bg-white/20 border border-white/20 rounded-full pl-3 pr-1.5 py-1 text-xs transition";
+
+    const selectBtn = document.createElement("button");
+    selectBtn.type = "button";
+    selectBtn.className =
+      "cursor-pointer focus-visible:outline-none focus-visible:underline";
+    selectBtn.textContent = city.countryCode
+      ? `${city.name}, ${city.countryCode}`
+      : city.name;
+    selectBtn.addEventListener("click", () => {
+      loadWeather(city.lat, city.lon, city.name, city.countryCode);
+    });
+
+    const removeBtn = document.createElement("button");
+    removeBtn.type = "button";
+    removeBtn.setAttribute("aria-label", `Remove ${city.name}`);
+    removeBtn.className =
+      "ml-0.5 w-4 h-4 rounded-full flex items-center justify-center text-white/70 hover:text-white hover:bg-white/20 cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-white";
+    removeBtn.textContent = "×";
+    removeBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      savedCities = savedCities.filter(
+        (item) => getCityKey(item) !== getCityKey(city)
+      );
+      persistSavedCities(savedCities);
+      renderSavedCities();
+      updateSaveButtonState();
+    });
+
+    chip.append(selectBtn, removeBtn);
+    savedCitiesSection.appendChild(chip);
+  });
+}
+
+function renderWeather() {
+  if (!currentCity || !currentWeatherPayload) return;
+
+  const { current, daily } = currentWeatherPayload;
+
+  cityName.textContent = currentCity.countryCode
+    ? `${currentCity.name}, ${currentCity.countryCode}`
+    : currentCity.name;
+
+  if (currentCity.countryCode) {
+    flag.src = `https://flagsapi.com/${currentCity.countryCode}/shiny/64.png`;
+    flag.alt = `${currentCity.countryCode} flag`;
+    flag.classList.remove("hidden");
+  } else {
+    flag.src = "";
+    flag.alt = "";
+    flag.classList.add("hidden");
+  }
+
+  const todayCode = daily?.weather_code?.[0];
+  cityWeatherStatus.textContent = getWeatherStatus(todayCode);
+  cityTemp.textContent = formatTemperature(current?.temperature_2m, currentUnit);
+  cityFeelsLike.textContent = `Feels like ${formatTemperature(
+    current?.apparent_temperature,
+    currentUnit
+  )}`;
+  cityHumidity.textContent =
+    typeof current?.relative_humidity_2m === "number"
+      ? `${current.relative_humidity_2m}%`
+      : "~";
+  cityRain.textContent =
+    typeof daily?.precipitation_probability_max?.[0] === "number"
+      ? `${daily.precipitation_probability_max[0]}%`
+      : "~";
+  cityWind.textContent = formatWindSpeed(current?.wind_speed_10m, currentUnit);
+
+  renderForecast(daily);
+  updateSaveButtonState();
+}
+
+function renderForecast(daily) {
+  const days = buildForecastDays(daily);
+  forecastList.innerHTML = "";
+
+  if (days.length === 0) {
+    forecastSection.classList.add("hidden");
+    return;
+  }
+
+  days.forEach((day) => {
+    const card = document.createElement("article");
+    card.className =
+      "bg-white/10 border border-white/15 rounded-lg p-2.5 flex flex-col items-center text-center gap-1";
+
+    const dayLabel = document.createElement("p");
+    dayLabel.className = "text-xs font-semibold uppercase tracking-wide";
+    dayLabel.textContent = day.label;
+
+    const status = document.createElement("p");
+    status.className = "text-[11px] text-white/80 leading-tight min-h-[2rem] flex items-center";
+    status.textContent = day.status;
+
+    const temps = document.createElement("p");
+    temps.className = "text-xs font-medium";
+    const high = formatTemperature(day.maxC, currentUnit);
+    const low = formatTemperature(day.minC, currentUnit);
+    temps.textContent = `${high} / ${low}`;
+
+    const rain = document.createElement("p");
+    rain.className = "text-[11px] text-sky-200/90";
+    rain.textContent =
+      typeof day.rainProb === "number" ? `Rain ${day.rainProb}%` : "Rain ~";
+
+    card.append(dayLabel, status, temps, rain);
+    forecastList.appendChild(card);
+  });
+
+  forecastSection.classList.remove("hidden");
+}
+
+// --- 1. SEARCH FUNCTION ---
+async function searchCityOptions(query) {
+  const trimmedQuery = query.trim();
+  if (!trimmedQuery) return;
+
+  if (searchAbortController) {
+    searchAbortController.abort();
+  }
+  searchAbortController = new AbortController();
+
+  try {
+    const geoUrl = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+      trimmedQuery
+    )}&count=15&language=en&format=json`;
+    const response = await fetch(geoUrl, { signal: searchAbortController.signal });
+    if (!response.ok) {
+      throw new Error(`Geocoding request failed: ${response.status}`);
+    }
+    const data = await response.json();
+
+    optionsList.innerHTML = "";
+    currentOptions = [];
+    setOptionsOpen(false);
+
+    if (!data.results || data.results.length === 0) {
+      showToast("City not found. Try searching with another name.");
+      updateUIState("error");
+      return;
+    }
+
+    currentOptions = data.results;
+    currentOptions.forEach((city, index) => {
+      const li = document.createElement("li");
+      li.id = `city-option-${index}`;
+      li.setAttribute("role", "option");
+      li.setAttribute("aria-selected", "false");
+      li.className =
+        "p-3 hover:bg-white/20 cursor-pointer border-b border-white/10 last:border-0 text-sm transition-colors flex justify-between items-center gap-2";
+
+      const region = city.admin1 ? `, ${city.admin1}` : "";
+      const labelEl = document.createElement("span");
+      labelEl.textContent = `${city.name}${region}`;
+      const codeEl = document.createElement("span");
+      codeEl.className = "text-xs opacity-60 font-mono shrink-0";
+      codeEl.textContent = city.country_code || "";
+      li.append(labelEl, codeEl);
+
+      li.addEventListener("click", () => selectCityOption(city));
+      optionsList.appendChild(li);
+    });
+
+    setOptionsOpen(true);
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    console.error("Search error:", error);
+    showToast("Search failed. Please check your network connection.");
+  }
+}
+
+function selectCityOption(city) {
+  searchBar.value = city.name;
+  setOptionsOpen(false);
+  loadWeather(city.latitude, city.longitude, city.name, city.country_code);
+}
+
+// --- 2. WEATHER FUNCTION ---
+async function loadWeather(lat, lon, name, countryCode, isMyLoc = false) {
+  if (weatherAbortController) {
+    weatherAbortController.abort();
+  }
+  weatherAbortController = new AbortController();
+  const signal = weatherAbortController.signal;
+
+  try {
+    updateUIState("loading");
+    updateBackground(name);
+
+    const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max,weather_code&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m&timezone=auto`;
+    const weatherResponse = await fetch(weatherUrl, { signal });
+    if (!weatherResponse.ok) {
+      throw new Error(`Weather request failed: ${weatherResponse.status}`);
+    }
+    const weatherData = await weatherResponse.json();
+    if (signal.aborted) return;
+
+    currentCity = { lat, lon, name, countryCode: countryCode || "" };
+    currentWeatherPayload = weatherData;
+    renderWeather();
+    updateUIState("success");
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    updateUIState("error");
+    console.error("Weather fetch error:", error);
+    showToast("Failed to fetch weather details. Please try again.");
+  } finally {
+    if (!signal.aborted) {
+      myLocBtn.classList.toggle("hidden", isMyLoc);
+    }
+  }
+}
+
+// --- 3. GEOLOCATION ---
+function getUserLocation() {
+  if (!navigator.geolocation) {
+    showToast("Geolocation is not supported by this browser.", "info");
+    return;
+  }
+
+  updateUIState("loading");
+
+  navigator.geolocation.getCurrentPosition(
+    async (position) => {
+      const { latitude, longitude } = position.coords;
+
+      try {
+        const reverseGeoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`;
+        const response = await fetch(reverseGeoUrl);
         if (!response.ok) {
-            throw new Error(`Geocoding request failed: ${response.status}`);
+          throw new Error(`Reverse geocoding failed: ${response.status}`);
         }
         const data = await response.json();
-
-        // Clear previous options & Hide list initially
-        optionsList.innerHTML = "";
-        optionsList.classList.add("hidden");
-
-        if (!data.results) {
-            console.log("City not found!");
-            showToast("City not found. Try searching with another name.");
-            updateUIState("error");
-            return;
-        }
-
-        // Show the list
-        optionsList.classList.remove("hidden");
-
-        // Loop through results and create list items
-        data.results.forEach(city => {
-            const li = document.createElement("li");
-            // Add styling for each option
-            li.className = "p-3 hover:bg-white/20 cursor-pointer border-b border-white/10 last:border-0 text-sm transition-colors flex justify-between items-center";
-            
-            // Text: "Goa, Maharashtra (IN)"
-            const region = city.admin1 ? `, ${city.admin1}` : "";
-            const labelEl = document.createElement("span");
-            labelEl.textContent = `${city.name}${region}`;
-            const codeEl = document.createElement("span");
-            codeEl.className = "text-xs opacity-50 font-mono";
-            codeEl.textContent = city.country_code || "";
-            li.append(labelEl, codeEl);
-            
-            // CLICK EVENT: When user clicks this option
-            li.addEventListener("click", () => {
-                // 1. Update Search Bar text
-                searchBar.value = city.name;
-                // 2. Hide the list
-                optionsList.classList.add("hidden");
-                // 3. Load the ACTUAL weather using exact Lat/Lon
-                loadWeather(city.latitude, city.longitude, city.name, city.country_code);
-            });
-
-            optionsList.appendChild(li);
-        });
-    } catch (error) {
-        if (error.name === "AbortError") return;
-        console.log("Search error:", error);
-        showToast("Search failed. Please check your network connection.");
+        const city = data.locality || data.city || "Current Location";
+        const country = data.countryCode || "";
+        loadWeather(latitude, longitude, city, country, true);
+      } catch (error) {
+        console.error("Error finding city name:", error);
+        showToast("Could not resolve city name. Loading coordinates...", "info");
+        loadWeather(latitude, longitude, "My Location", "", true);
+      }
+    },
+    (error) => {
+      console.error("Location permission denied or error:", error);
+      showToast(
+        "Location access denied. Showing default city (New Delhi).",
+        "info"
+      );
+      loadWeather(
+        DEFAULT_CITY.lat,
+        DEFAULT_CITY.lon,
+        DEFAULT_CITY.name,
+        DEFAULT_CITY.countryCode
+      );
     }
+  );
 }
 
-// --- 2. WEATHER FUNCTION (Gets data for specific city) ---
-async function loadWeather(lat, lon, name, countryCode, isMyLoc=false) {
-    try {
-        updateUIState("loading");
-        // Start background fetch concurrently since city name is already known.
-        updateBackground(name);
+// --- 4. BACKGROUND PROXY + CROSS-FADE ---
+async function updateBackground(query) {
+  if (backgroundAbortController) {
+    backgroundAbortController.abort();
+  }
+  backgroundAbortController = new AbortController();
+  const signal = backgroundAbortController.signal;
 
-        const weatherUrl = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&daily=precipitation_probability_max,weather_code&current=temperature_2m,relative_humidity_2m,wind_speed_10m`;
-        const weatherResponse = await fetch(weatherUrl);
-        if (!weatherResponse.ok) {
-            throw new Error(`Weather request failed: ${weatherResponse.status}`);
-        }
-        const weatherData = await weatherResponse.json();
+  try {
+    const response = await fetch(
+      `/api/background?query=${encodeURIComponent(query)}`,
+      { signal }
+    );
+    if (!response.ok) return;
 
-        // DOM Updates
-        cityName.textContent = countryCode ? `${name}, ${countryCode}` : name;
-        flag.src = countryCode ? `https://flagsapi.com/${countryCode}/shiny/64.png` : "";
-        
-        CityWeatherStatus.textContent = getWeatherStatus(weatherData.daily.weather_code[0]);
-        cityTemp.textContent = weatherData.current.temperature_2m + "°C";
-        cityHumidity.textContent = weatherData.current.relative_humidity_2m + "%";
-        cityRain.textContent = weatherData.daily.precipitation_probability_max[0] + "%";
-        cityWind.textContent = weatherData.current.wind_speed_10m + " kmph";
-        updateUIState("success");
-
-    } catch (error) {
-        updateUIState("error");
-        console.log("Weather fetch error:", error);
-        showToast("Failed to fetch weather details. Please try again.");
-    }finally{
-        if(!isMyLoc){
-            myLocBtn.classList.remove("hidden");
-        }else{
-            myLocBtn.classList.add("hidden");
-        }
+    const { imageUrl } = await response.json();
+    if (!signal.aborted && imageUrl && imageUrl !== activeBgUrl) {
+      activeBgUrl = imageUrl;
+      crossFadeBackground(imageUrl);
     }
-    
+  } catch (error) {
+    if (error.name === "AbortError") return;
+    console.error("Failed to load background:", error);
+  }
 }
 
-// Helper function
-function getWeatherStatus(code) {
-    const weatherMap = {
-        0: "Clear Sky", 1: "Mainly Clear", 2: "Partly Cloudy", 3: "Overcast",
-        45: "Fog", 48: "Depositing Rime Fog", 51: "Light Drizzle", 53: "Moderate Drizzle",
-        55: "Dense Drizzle", 61: "Slight Rain", 63: "Moderate Rain", 65: "Heavy Rain",
-        80: "Rain Showers", 95: "Thunderstorm"
-    };
-    return weatherMap[code] || "Unknown";
+function crossFadeBackground(imageUrl) {
+  const previousLayers = Array.from(document.querySelectorAll(".bg-layer"));
+  const newBg = document.createElement("div");
+  newBg.className = "bg-layer";
+  newBg.style.backgroundImage = `url("${encodeURI(imageUrl)}")`;
+  document.body.appendChild(newBg);
+
+  const cleanupOldLayers = () => {
+    previousLayers.forEach((layer) => layer.remove());
+  };
+
+  let cleaned = false;
+  const finish = () => {
+    if (cleaned) return;
+    cleaned = true;
+    cleanupOldLayers();
+  };
+
+  newBg.addEventListener("transitionend", finish, { once: true });
+  // Fallback cleanup slightly after the 1.5s transition in case transitionend doesn't fire.
+  setTimeout(finish, 1800);
+
+  requestAnimationFrame(() => {
+    requestAnimationFrame(() => {
+      newBg.style.opacity = "1";
+    });
+  });
 }
 
 // --- EVENT LISTENERS ---
+const throttledSearchCity = throttle((query) => searchCityOptions(query), 800);
+const debouncedSearchCity = debounce((query) => searchCityOptions(query), 450);
+const throttledGetUserLocation = throttle(() => getUserLocation(), 2000);
 
-const throttledSearchCity = throttle((query) => {
-    searchCityOptions(query);
-}, 1000);
-
-const throttledGetUserLocation = throttle(() => {
-    getUserLocation();
-}, 2000);
-
-// Search when clicking icon
-searchIcon.addEventListener("click", () => {
-    throttledSearchCity(searchBar.value);
+searchForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (
+    !optionsList.classList.contains("hidden") &&
+    activeOptionIndex >= 0 &&
+    currentOptions[activeOptionIndex]
+  ) {
+    selectCityOption(currentOptions[activeOptionIndex]);
+    return;
+  }
+  throttledSearchCity(searchBar.value);
 });
 
-// Search when pressing Enter
-searchBar.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-        throttledSearchCity(searchBar.value);
-    }
+searchBar.addEventListener("keydown", (event) => {
+  if (optionsList.classList.contains("hidden") || currentOptions.length === 0) {
+    return;
+  }
+
+  if (event.key === "ArrowDown") {
+    event.preventDefault();
+    activeOptionIndex = (activeOptionIndex + 1) % currentOptions.length;
+    highlightActiveOption();
+  } else if (event.key === "ArrowUp") {
+    event.preventDefault();
+    activeOptionIndex =
+      (activeOptionIndex - 1 + currentOptions.length) % currentOptions.length;
+    highlightActiveOption();
+  } else if (event.key === "Escape") {
+    setOptionsOpen(false);
+  }
 });
 
-// Close list if clicking outside (UX Polish)
-document.addEventListener("click", (e) => {
-    if (!searchBar.contains(e.target) && !optionsList.contains(e.target) && !searchIcon.contains(e.target)) {
-        optionsList.classList.add("hidden");
-    }
+searchBar.addEventListener("input", (event) => {
+  const query = event.target.value.trim();
+  if (query.length === 0) {
+    setOptionsOpen(false);
+    return;
+  }
+  debouncedSearchCity(query);
 });
 
-// --- AUTOCOMPLETE LOGIC ---
-
-const debouncedSearchCity = debounce((query) => {
-    searchCityOptions(query);
-}, 500);
-
-searchBar.addEventListener("input", (e) => {
-    const query = e.target.value.trim();
-
-    // If input is empty, hide the list immediately
-    if (query.length === 0) {
-        optionsList.classList.add("hidden");
-        return;
-    }
-
-    debouncedSearchCity(query);
+document.addEventListener("click", (event) => {
+  if (!searchForm.contains(event.target)) {
+    setOptionsOpen(false);
+  }
 });
 
-function updateUIState(state) {
-    // 1. First, hide EVERYTHING (Reset)
-    loadingScreen.classList.add("opacity-0");
-    notFoundScreen.classList.add("opacity-0");
-    weatherDetails.classList.add("opacity-0");
-    
-    // 2. Now, only show what is requested
-    if (state === "loading") {
-        loadingScreen.classList.remove("opacity-0");
-    } 
-    else if (state === "error") {
-        notFoundScreen.classList.remove("opacity-0");
-    } 
-    else if (state === "success") {
-        weatherDetails.classList.remove("opacity-0");
-    }
-}
+myLocBtn.addEventListener("click", throttledGetUserLocation);
 
-updateUIState("loading");
+unitToggleBtn.addEventListener("click", () => {
+  currentUnit = currentUnit === "C" ? "F" : "C";
+  saveStoredUnit(currentUnit);
+  updateUnitToggleLabel();
+  renderWeather();
+});
 
-// --- GET USER LOCATION (Reverse Geocoding) ---
-function getUserLocation() {
-    if (navigator.geolocation) {
-        // Show loading screen while we wait for permission/data
-        updateUIState("loading");
+saveCityBtn.addEventListener("click", () => {
+  if (!currentCity) return;
+  const wasSaved = isCitySaved(savedCities, currentCity);
+  savedCities = toggleSavedCity(savedCities, currentCity);
+  persistSavedCities(savedCities);
+  renderSavedCities();
+  updateSaveButtonState();
+  showToast(
+    wasSaved
+      ? `Removed ${currentCity.name} from saved cities.`
+      : `Saved ${currentCity.name} for quick access.`,
+    "info"
+  );
+});
 
-        navigator.geolocation.getCurrentPosition(
-            async (position) => {
-                const { latitude, longitude } = position.coords;
-                
-                try {
-                    // 1. REVERSE GEOCODING: Turn Lat/Lon into "City, Country"
-                    // We use BigDataCloud's free API for this (no key needed)
-                    const reverseGeoUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${latitude}&longitude=${longitude}&localityLanguage=en`;
-                    
-                    const response = await fetch(reverseGeoUrl);
-                    if (!response.ok) {
-                        throw new Error(`Reverse geocoding failed: ${response.status}`);
-                    }
-                    const data = await response.json();
+// --- INITIALIZATION ---
+updateUnitToggleLabel();
+renderSavedCities();
 
-                    // Extract city and country
-                    // 'locality' is usually the city, 'countryCode' is "IN", etc.
-                    const city = data.locality || data.city || "Current Location";
-                    const country = data.countryCode || "";
-
-                    // 2. Load the weather using your existing function
-                    loadWeather(latitude, longitude, city, country,true);
-
-                } catch (error) {
-                    console.error("Error finding city name:", error);
-                    showToast("Could not find location name. Loading coordinates...", "info");
-                    // Fallback: Load weather anyway, just call it "My Location"
-                    loadWeather(latitude, longitude, "My Location", "",true);
-                }
-            },
-            (error) => {
-                console.error("Location permission denied or error:", error);
-                showToast("Location access denied. Loading default location (New Delhi)...", "info");
-                // Fallback: load default city weather
-                loadWeather(28.61, 77.20, "New Delhi", "IN");
-            }
-        );
-    } else {
-        alert("Geolocation is not supported by this browser.");
-    }
-}
-
-
-async function updateBackground(query) {
-    try {
-        const response = await fetch(`/api/background?query=${encodeURIComponent(query)}`);
-        if (!response.ok) return;
-
-        const { imageUrl } = await response.json();
-
-        // Check if we found an image
-        if (imageUrl) {
-            // Call the animation function
-            crossFadeBackground(imageUrl);
-        }
-    } catch (error) {
-        console.log("Failed to load background:", error);
-    }
-}
-
-// --- CROSS-FADE ANIMATION FUNCTION ---
-function crossFadeBackground(imageUrl) {
-    // 1. Create a new div for the incoming image
-    const newBg = document.createElement("div");
-    
-    // 2. Style it to be a fixed background
-    newBg.style.position = "fixed";
-    newBg.style.top = "0";
-    newBg.style.left = "0";
-    newBg.style.width = "100%";
-    newBg.style.height = "100%";
-    newBg.style.zIndex = "-10"; // Behind everything
-    newBg.style.backgroundImage = `url('${imageUrl}')`;
-    newBg.style.backgroundSize = "cover";
-    newBg.style.backgroundPosition = "center";
-    
-    // Dark overlay logic (CSS gradient) to make text readable
-    // This adds a black tint over the image
-    newBg.style.backgroundBlendMode = "overlay";
-    newBg.style.backgroundColor = "rgba(0, 0, 0, 0.4)"; 
-
-    // Start completely transparent
-    newBg.style.opacity = "0";
-    newBg.style.transition = "opacity 1.5s ease-in-out"; // The magic fade duration
-
-    // 3. Add it to the body
-    document.body.appendChild(newBg);
-
-    // 4. Trigger the fade-in (Small delay ensures browser registers the 0 opacity first)
-    setTimeout(() => {
-        newBg.style.opacity = "1";
-    }, 900);
-
-    // 5. Cleanup: Find the OLD background and remove it after fade finishes
-    // We select all bg divs EXCEPT the one we just made
-    const oldBgs = document.querySelectorAll("div[style*='position: fixed'][style*='z-index: -10']");
-    
-    if (oldBgs.length > 1) { // If there is an old one...
-        setTimeout(() => {
-            // Remove the oldest one (index 0)
-            oldBgs[0].remove(); 
-        }, 1500); // Wait 3s (same as transition time)
-    }
-}
-
-myLocBtn.addEventListener("click", throttledGetUserLocation)
-
-// Run this when the page loads
-window.addEventListener("load", getUserLocation);
+const initialCity = savedCities[0] || DEFAULT_CITY;
+loadWeather(
+  initialCity.lat,
+  initialCity.lon,
+  initialCity.name,
+  initialCity.countryCode
+);

@@ -1,134 +1,84 @@
 # 🌦️ Weather App
 
-A modern, responsive weather application built with **Vanilla JavaScript** and styled with **Tailwind CSS**. This app provides real-time weather updates, dynamic background images based on the city, and location-based weather services.
-
-It is bundled using **Vite** for a fast and optimized development experience.
+A responsive weather application built with **Vanilla JavaScript**, **Tailwind CSS v4**, and **Vite**. It shows current conditions, feels-like temperature, a 7-day forecast, saved cities, °C/°F unit switching, and dynamic city background photos fetched through a cached Vercel serverless proxy.
 
 https://github.com/user-attachments/assets/2970a21a-ed66-4f23-8c6d-1dbc8a9e042f
 
 ## ✨ Features
 
-- **Real-Time Weather Data:** Fetches current temperature, humidity, wind speed, and rain probability.
-- **City Search:** Includes an autocomplete feature to search for cities globally.
-- **Geolocation Support:** "My Location" button to automatically fetch weather for your current position.
-- **Dynamic Backgrounds:** The background image changes dynamically based on the searched city using the Unsplash API.
-- **Glassmorphism UI:** A sleek, modern user interface with glass-effect cards.
-- **Interactive 3D Cards:** Weather detail cards feature a 3D tilt effect using `vanilla-tilt.js`.
-- **Responsive Design:** Fully optimized for desktop, tablet, and mobile devices.
+- **Current Weather & Feels-Like:** Live temperature, apparent temperature, humidity, wind speed, and precipitation probability via Open-Meteo.
+- **7-Day Forecast:** Daily weather status, high/low temperatures, and rain probability in a responsive grid.
+- **°C / °F Unit Toggle:** Persists unit preference in `localStorage` and updates current readings, wind speed (`km/h` ↔ `mph`), and forecast highs/lows without re-fetching.
+- **Saved Cities:** Pin up to 6 cities in `localStorage` for one-click switching; the most recently saved city loads automatically on return visits.
+- **Accessible City Search:** Debounced global autocomplete with keyboard navigation (`ArrowUp`, `ArrowDown`, `Enter`, `Escape`) and `AbortController` cancellation for stale requests.
+- **On-Demand Geolocation:** Click **My Location** to resolve your coordinates with BigDataCloud reverse geocoding (no surprise permission popup on page load).
+- **Dynamic City Backgrounds:** Cross-faded landmark photography via `/api/background` (`api/background.js`), keeping `UNSPLASH_KEY` server-side with `urls.regular` sizing and 24-hour Vercel edge caching.
+- **Interactive 3D Cards:** Current metric cards use `vanilla-tilt` for subtle tilt and glare effects.
+- **Resilient Error Handling:** Toast notifications for network, search, and geolocation failures instead of blocking alerts.
 
 ## 🛠️ Tech Stack
 
-- **Frontend:** HTML5, JavaScript (ES6+)
+- **Frontend:** HTML5, JavaScript (ES6+ modules)
 - **Styling:** [Tailwind CSS v4](https://tailwindcss.com/)
 - **Bundler:** [Vite](https://vitejs.dev/)
 - **Serverless Proxy:** [Vercel Functions](https://vercel.com/docs/functions) (`api/background.js`)
-- **Libraries:**
-  - `vanilla-tilt` (for 3D card effects)
+- **Testing:** Node.js built-in test runner (`node --test`)
+- **Linting:** ESLint (flat config for browser, Node, and test files)
+- **Libraries:** `vanilla-tilt`
 
 ## 📡 APIs Used
 
-This project aggregates data from several free APIs:
-
 1. **[Open-Meteo](https://open-meteo.com/):**
-   - *Geocoding API:* To convert city names into Latitude/Longitude.
-   - *Weather API:* To get forecast and current weather data.
+   - *Geocoding API:* City autocomplete (up to 15 results).
+   - *Forecast API:* Current conditions (`temperature_2m`, `apparent_temperature`, `relative_humidity_2m`, `wind_speed_10m`) and 7-day daily forecast.
 2. **[Unsplash API](https://unsplash.com/developers):**
-   - Fetches high-quality landscape photos of the searched city for the background via the `/api/background` serverless proxy (`api/background.js`), keeping `UNSPLASH_KEY` server-side with 24h edge caching.
+   - Fetches landscape city photos via `/api/background` (`api/background.js`), preferring `urls.regular` over `urls.full` and caching responses at the edge for 24h.
 3. **[BigDataCloud](https://www.bigdatacloud.com/):**
-   - *Reverse Geocoding:* Converts your GPS coordinates (Lat/Lon) into a readable City/Country name.
+   - *Reverse Geocoding:* Converts GPS coordinates into a city and country code when **My Location** is clicked.
 4. **[FlagsAPI](https://flagsapi.com/):**
-   - Displays the country flag for the searched location.
+   - Displays the country flag for the active location.
 
-## 🏗️ Architecture & State Diagram
-
-### Application & API State Diagram
-
-```mermaid
-stateDiagram-v2
-    [*] --> LoadingLocation: Page load (window load)
-
-    state LoadingLocation {
-        [*] --> CheckGeolocation
-        CheckGeolocation --> ReverseGeocoding: GPS granted (lat, lon)
-        CheckGeolocation --> DefaultFallback: Permission denied / error
-        CheckGeolocation --> NoGeoSupport: Unsupported browser (alert)
-        ReverseGeocoding --> CoordinatesReady: BigDataCloud API (city, country)
-        ReverseGeocoding --> CoordinatesReady: Error fallback ("My Location")
-        DefaultFallback --> CoordinatesReady: New Delhi (28.61, 77.20)
-    }
-
-    LoadingLocation --> LoadingWeather: CoordinatesReady
-
-    state LoadingWeather {
-        [*] --> WeatherFetch
-        WeatherFetch: Open-Meteo Forecast API (current + daily)
-        WeatherFetch --> ApplyVisuals: Response OK
-        ApplyVisuals: Update DOM, FlagsAPI PNG, /api/background proxy (1.5s cross-fade)
-    }
-
-    LoadingWeather --> WeatherDisplayed: updateUIState("success")
-    LoadingWeather --> ErrorState: Fetch error + Toast
-
-    WeatherDisplayed --> CitySearching: Input (500ms debounce) / Enter / Search icon
-    ErrorState --> CitySearching: Input (500ms debounce) / Enter / Search icon
-    WeatherDisplayed --> LoadingLocation: Click "My Location"
-    ErrorState --> LoadingLocation: Click "My Location"
-
-    CitySearching --> AutocompleteOpen: Open-Meteo Geocoding API (up to 15 results)
-    CitySearching --> ErrorState: No results + Toast
-    note right of CitySearching: Network error keeps current UI state and shows Toast
-
-    AutocompleteOpen --> LoadingWeather: User selects city
-    AutocompleteOpen --> WeatherDisplayed: Click outside / empty input
-```
-
-### System Architecture
+## 🏗️ Architecture
 
 ```mermaid
 flowchart LR
     subgraph Client ["Browser Client (Vite + Tailwind CSS v4)"]
-        UI["index.html & src/index.css\n(Search, 3D Tilt Cards, Toast, Bg Layers)"]
-        Logic["src/weather.js\n(Event Listeners, debounce, updateUIState)"]
-        Geo["Browser Geolocation API\n(navigator.geolocation)"]
+        UI["index.html & src/index.css\n(Accessible Form, Forecast Grid, Saved Cities, Bg Layers)"]
+        Logic["src/weather.js\n(State, AbortController, Keyboard Nav, localStorage)"]
+        Utils["src/weatherUtils.js\n(WMO Codes, Unit Formatting, Forecast & Saved City Helpers)"]
+        Geo["Browser Geolocation API\n(On-Demand)"]
     end
 
     subgraph Serverless ["Vercel Serverless Function"]
-        Proxy["/api/background (api/background.js)\n(Reads UNSPLASH_KEY server-side)"]
+        Proxy["/api/background (api/background.js)\n(Server-side UNSPLASH_KEY, urls.regular, 24h Edge Cache)"]
     end
 
     subgraph ExternalAPIs ["External APIs"]
-        OMGeo["Open-Meteo Geocoding API\n(city -> lat/lon, count=15)"]
-        OMWeather["Open-Meteo Forecast API\n(temp, humidity, wind, rain, WMO code)"]
-        BDC["BigDataCloud Reverse Geocoding API\n(lat/lon -> city, countryCode)"]
-        Unsplash["Unsplash Search Photos API\n(landscape city background)"]
-        Flags["FlagsAPI\n(country flag PNG)"]
+        OMGeo["Open-Meteo Geocoding API"]
+        OMWeather["Open-Meteo Forecast API"]
+        BDC["BigDataCloud Reverse Geocoding API"]
+        Unsplash["Unsplash Search Photos API"]
+        Flags["FlagsAPI"]
     end
 
-    UI -->|user input / click| Logic
-    Logic -->|request coords| Geo
+    UI -->|events| Logic
+    Logic --> Utils
+    Logic -->|on click| Geo
     Geo -->|lat, lon| Logic
     Logic -->|reverse geocode| BDC
-    Logic -->|autocomplete search| OMGeo
-    Logic -->|fetch weather| OMWeather
+    Logic -->|autocomplete| OMGeo
+    Logic -->|current + 7-day forecast| OMWeather
     Logic -->|GET /api/background?query=...| Proxy
-    Proxy -->|"fetch photo (UNSPLASH_KEY)"| Unsplash
-    Logic -->|flag img src| Flags
-    OMGeo -->|city options| Logic
-    BDC -->|city & country| Logic
-    OMWeather -->|weather data| Logic
-    Unsplash -->|image URL| Proxy
-    Proxy -->|"{ imageUrl }"| Logic
-    Logic -->|DOM updates & cross-fade| UI
+    Proxy -->|"Authorization: Client-ID ..."| Unsplash
+    Logic -->|flag PNG| Flags
 ```
 
 ## 🚀 Getting Started
 
-Follow these instructions to set up the project locally.
-
 ### Prerequisites
 
-- **Node.js** (v18 or higher recommended)
-- **npm** (Node Package Manager)
+- **Node.js** v18+
+- **npm**
 
 ### Installation
 
@@ -138,11 +88,13 @@ Follow these instructions to set up the project locally.
    git clone https://github.com/Aravind-tanneri/WeatherApp.git
    cd WeatherApp
    ```
+
 2. **Install dependencies:**
 
    ```bash
    npm install
    ```
+
 3. **Configure environment variables:**
 
    Copy `.env.example` to `.env` and add your Unsplash Access Key (do **not** use the `VITE_` prefix):
@@ -153,28 +105,37 @@ Follow these instructions to set up the project locally.
 
    On Vercel, add `UNSPLASH_KEY` under **Project Settings → Environment Variables**.
 
-4. **Run the development server:**
+4. **Run locally:**
 
    ```bash
    npm run dev
    ```
 
-   Open your browser and navigate to `http://localhost:5173`.
+   Open `http://localhost:5173`. The Vite dev middleware in `vite.config.js` serves `/api/background` locally.
 
-   > `npm run dev` also serves `/api/background` locally via the dev middleware in `vite.config.js`. You can optionally use `vercel dev` if you have the Vercel CLI installed.
-
-### Building for Production
-
-To create an optimized build for deployment:
+## 🧪 Testing, Linting & Building
 
 ```bash
-npm run build
+npm test      # Runs unit tests in tests/ using Node's built-in test runner
+npm run lint  # Runs ESLint across src/, api/, vite.config.js, and tests/
+npm run build # Builds production bundle into dist/
+npm run preview
 ```
 
-### Deployment (Vercel)
-
-Deploy with the Vercel CLI (or connect the GitHub repository in the Vercel dashboard) with `UNSPLASH_KEY` configured in **Project Settings → Environment Variables**:
+## 📦 Deployment (Vercel)
 
 ```bash
 vercel --prod
 ```
+
+Configure `UNSPLASH_KEY` in **Project Settings → Environment Variables** before deploying.
+
+## ⚠️ Known Limitations
+
+- Background photos rely on Unsplash search relevance and may occasionally return an unrelated photo for smaller towns.
+- Saved cities and unit preferences are stored locally in `localStorage` (not synced across devices).
+- No automated E2E browser tests or hourly forecast chart yet.
+
+## 📄 License
+
+This project is licensed under the [MIT License](./LICENSE).

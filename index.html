@@ -3,53 +3,190 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>weatherApp</title>
-    <link href="/src/index.css" rel="stylesheet">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="icon" href="src/assets/weather.png">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Poppins:ital,wght@0,100;0,200;0,300;0,400;0,500;0,600;0,700;0,800;0,900;1,100;1,200;1,300;1,400;1,500;1,600;1,700;1,800;1,900&display=swap" rel="stylesheet">
+    <title>Weather App — Real-Time Forecast & City Backgrounds</title>
+    <link href="./src/index.css" rel="stylesheet" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="icon" href="./src/assets/weather.png" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
   </head>
-  
-  <body class="flex flex-col justify-center items-center min-w-screen min-h-screen">
-    <!-- <div class="h-screen top-0 w-screen fixed -z-10 bg-gradient-to-br from-[#112d4e] to-[#3f72af]"></div> -->
-    <section id="weatherCard" class="relative w-4/5 max-w-[1080px] gap-5 p-5 mx-auto my-15 rounded text-white flex flex-col select-none justify-center items-center backdrop-blur-sm bg-black/10 border-white/20 shadow-lg border-r border-b">
-      <h1 class="uppercase text-4xl font-bold my-7">weather App</h1>
-      <!-- search bar -->
-      <div class="flex flex-row justify-center items-center gap-2 relative z-10">
-        <div id="myloc" class="bg-[#50B748] text-sm shadow-sm flex flex-row justify-center items-center p-1 rounded-lg"><span class="max-sm:hidden">My Location</span><img src="src/assets/location.png" class="h-6 w-6 rounded-full" alt="my location"></div>
-        <div class="flex-col flex relative">
-          <input type="text" id="searchBtn" placeholder="City" autocomplete="off" class="focus:outline-none w-full focus:font-thin focus:bg-none font-thin border-b shadow-sm border-white/30 bg-white/10 p-1 rounded-full pl-3 "> 
-          <ul id="optionsList" class="hidden absolute top-12 w-full max-h-60 overflow-y-auto bg-slate-900/90 backdrop-blur-md border border-white/20 rounded-lg shadow-2xl z-50 text-white text-left custom-scrollbar"></ul>
+
+  <body class="flex flex-col justify-center items-center w-full min-h-screen overflow-x-hidden bg-gradient-to-br from-[#0f2027] via-[#203a43] to-[#2c5364] text-white">
+    <main
+      id="weatherCard"
+      class="relative w-[92%] max-w-[1080px] gap-5 p-5 sm:p-8 mx-auto my-8 rounded-xl text-white flex flex-col select-none justify-center items-center backdrop-blur-md bg-black/30 border border-white/20 shadow-2xl"
+    >
+      <header class="w-full flex flex-col sm:flex-row items-center justify-between gap-3">
+        <h1 class="uppercase text-2xl sm:text-4xl font-bold tracking-wide">Weather App</h1>
+        <div class="flex items-center gap-2">
+          <button
+            id="unitToggle"
+            type="button"
+            aria-label="Toggle temperature unit between Celsius and Fahrenheit"
+            class="px-3 py-1.5 text-sm font-medium rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 transition cursor-pointer"
+          >
+            °C / °F
+          </button>
+          <button
+            id="saveCityBtn"
+            type="button"
+            aria-label="Save current city"
+            aria-pressed="false"
+            class="hidden px-3 py-1.5 text-sm font-medium rounded-lg border border-white/25 bg-white/10 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70 transition cursor-pointer"
+          >
+            ☆ Save City
+          </button>
         </div>
-        <div id="searchIcon" class="flex justify-center items-center p-2 cursor-pointer rounded-full bg-[linear-gradient(to_right,#2b5876_0%,#4e4376_51%,#2b5876_100%)] bg-[length:200%_auto] shadow-sm transition-all duration-500 hover:bg-right"><img src="src/assets/search.png" alt="Search" class="h-5"></div>
-      </div>
-      <img src="src/assets/not-found.png" alt="404 not found" class="mx-auto opacity-0 top-40 absolute w-80">
-      <img src="src/assets/loading.gif" alt="loading..." class="-ml-5 opacity-0 top-25 max-sm:top-35 absolute w-100">
-      <div id="details" class=" flex flex-col gap-7 justify-center items-center">
-          <div class="flex flex-row justify-center items-center"><h2 id="cityName" class="font-semibold text-2xl">City</h2><img id="flag" src="" alt="flag" class=" ml-2 h-10"></div>
-            <h3 id="weatherState" class="text-2xl">~</h3>
-            <h3 id="temp" class="text-3xl font-bold">~ °C</h3>
-            <!-- parameters -->
-            <div class="flex flex-wrap gap-5 justify-center items-center">
-              <div class="backdrop-blur-sm bg-blue-100/1 p-3 w-30 border-white/20 border-b border-r shadow-lg rounded flex flex-col items-center [transform-style:preserve-3d] [transform:translateZ(50px)]" data-tilt data-tilt-glare data-tilt-max-glare="0.2" data-tilt-reverse="true" data-tilt-max="20" data-tilt-speed="300">
-                <img src="src/assets/wind.png" alt="windSpeed" class="h-15">
-                <h3>WINDSPEED</h3>
-                <h4 class="select-text" id="wind">~</h4>
-              </div>
-              <div class="backdrop-blur-sm bg-blue-100/1 p-3 w-30 border-white/20 border-b border-r shadow-lg rounded flex flex-col items-center [transform-style:preserve-3d] [transform:translateZ(50px)]" data-tilt data-tilt-glare data-tilt-max-glare="0.2" data-tilt-reverse="true" data-tilt-max="20" data-tilt-speed="300">
-                <img src="src/assets/humidity.png" alt="Humidity" class="h-15">
-                <h3>HUMIDITY</h3>
-                <h4 class="select-text" id="humidity">~</h4>
-              </div>
-              <div class="backdrop-blur-sm bg-blue-100/1 p-3 w-30 border-white/20 border-b border-r shadow-lg rounded flex flex-col items-center [transform-style:preserve-3d] [transform:translateZ(50px)]" data-tilt data-tilt-glare data-tilt-max-glare="0.2" data-tilt-reverse="true" data-tilt-max="20" data-tilt-speed="300">
-                <img src="src/assets/cloud.png" alt="Rain" class="h-15">
-                <h3 >RAIN</h3>
-                <h4 class="select-text" id="rain">~</h4>
+      </header>
+
+      <!-- Search bar -->
+      <form
+        id="searchForm"
+        role="search"
+        class="flex flex-row flex-wrap sm:flex-nowrap justify-center items-center gap-2 relative z-20 w-full max-w-xl"
+      >
+        <button
+          id="myloc"
+          type="button"
+          aria-label="Use my current location"
+          class="bg-[#50B748] hover:bg-[#449d3d] text-sm font-medium shadow-sm flex flex-row justify-center items-center gap-1.5 px-3 py-2 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 transition cursor-pointer shrink-0"
+        >
+          <span class="max-sm:hidden">My Location</span>
+          <img src="./src/assets/location.png" class="h-5 w-5 rounded-full" alt="" />
+        </button>
+
+        <div class="flex-col flex relative flex-1 min-w-[160px]">
+          <label for="searchBtn" class="sr-only">Search for a city</label>
+          <input
+            type="search"
+            id="searchBtn"
+            placeholder="Search city..."
+            autocomplete="off"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            aria-controls="optionsList"
+            class="w-full font-normal border border-white/30 shadow-sm bg-white/10 placeholder:text-white/60 py-2 px-4 rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/70"
+          />
+          <ul
+            id="optionsList"
+            role="listbox"
+            aria-label="City suggestions"
+            class="hidden absolute top-12 left-0 w-full max-h-60 overflow-y-auto bg-slate-900/95 backdrop-blur-md border border-white/20 rounded-lg shadow-2xl z-50 text-white text-left custom-scrollbar"
+          ></ul>
+        </div>
+
+        <button
+          id="searchIcon"
+          type="submit"
+          aria-label="Search city"
+          class="flex justify-center items-center p-2.5 cursor-pointer rounded-full bg-[linear-gradient(to_right,#2b5876_0%,#4e4376_51%,#2b5876_100%)] bg-[length:200%_auto] shadow-sm transition-all duration-500 hover:bg-right focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 shrink-0"
+        >
+          <img src="./src/assets/search.png" alt="" class="h-5 w-5" />
+        </button>
+      </form>
+
+      <!-- Saved cities bar -->
+      <nav
+        id="savedCitiesSection"
+        aria-label="Saved cities"
+        class="hidden w-full max-w-2xl flex flex-wrap justify-center items-center gap-2 z-10"
+      ></nav>
+
+      <!-- Status overlays -->
+      <div class="relative w-full min-h-[280px] flex flex-col justify-center items-center">
+        <img
+          id="notFoundScreen"
+          src="./src/assets/not-found.png"
+          alt="City not found"
+          class="mx-auto opacity-0 pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-64 sm:w-80 transition-opacity duration-200"
+        />
+        <img
+          id="loadingScreen"
+          src="./src/assets/loading.gif"
+          alt="Loading weather data"
+          class="mx-auto opacity-0 pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-56 sm:w-72 transition-opacity duration-200"
+        />
+
+        <!-- Main weather details -->
+        <section
+          id="details"
+          aria-live="polite"
+          class="w-full flex flex-col gap-6 justify-center items-center transition-opacity duration-300"
+        >
+          <div class="flex flex-row justify-center items-center gap-2 text-center">
+            <h2 id="cityName" class="font-semibold text-2xl sm:text-3xl">City</h2>
+            <img id="flag" src="" alt="" class="h-8 sm:h-10 hidden" />
+          </div>
+
+          <div class="flex flex-col items-center gap-1">
+            <p id="weatherState" class="text-xl sm:text-2xl text-white/90">~</p>
+            <p id="temp" class="text-4xl sm:text-5xl font-bold select-text">~ °C</p>
+            <p id="feelsLike" class="text-sm text-white/75 select-text">Feels like ~</p>
+          </div>
+
+          <!-- Current metric cards -->
+          <div class="flex flex-wrap gap-4 sm:gap-5 justify-center items-center w-full">
+            <div
+              class="backdrop-blur-sm bg-white/10 p-4 w-32 sm:w-36 border-white/20 border-b border-r shadow-lg rounded-lg flex flex-col items-center [transform-style:preserve-3d] [transform:translateZ(50px)]"
+              data-tilt
+              data-tilt-glare
+              data-tilt-max-glare="0.2"
+              data-tilt-reverse="true"
+              data-tilt-max="15"
+              data-tilt-speed="300"
+            >
+              <img src="./src/assets/wind.png" alt="Wind speed" class="h-12 mb-1" />
+              <h3 class="text-xs tracking-wider uppercase text-white/80">Wind Speed</h3>
+              <p class="select-text font-semibold mt-0.5" id="wind">~</p>
             </div>
-        </div>
+
+            <div
+              class="backdrop-blur-sm bg-white/10 p-4 w-32 sm:w-36 border-white/20 border-b border-r shadow-lg rounded-lg flex flex-col items-center [transform-style:preserve-3d] [transform:translateZ(50px)]"
+              data-tilt
+              data-tilt-glare
+              data-tilt-max-glare="0.2"
+              data-tilt-reverse="true"
+              data-tilt-max="15"
+              data-tilt-speed="300"
+            >
+              <img src="./src/assets/humidity.png" alt="Humidity" class="h-12 mb-1" />
+              <h3 class="text-xs tracking-wider uppercase text-white/80">Humidity</h3>
+              <p class="select-text font-semibold mt-0.5" id="humidity">~</p>
+            </div>
+
+            <div
+              class="backdrop-blur-sm bg-white/10 p-4 w-32 sm:w-36 border-white/20 border-b border-r shadow-lg rounded-lg flex flex-col items-center [transform-style:preserve-3d] [transform:translateZ(50px)]"
+              data-tilt
+              data-tilt-glare
+              data-tilt-max-glare="0.2"
+              data-tilt-reverse="true"
+              data-tilt-max="15"
+              data-tilt-speed="300"
+            >
+              <img src="./src/assets/cloud.png" alt="Rain chance" class="h-12 mb-1" />
+              <h3 class="text-xs tracking-wider uppercase text-white/80">Rain</h3>
+              <p class="select-text font-semibold mt-0.5" id="rain">~</p>
+            </div>
+          </div>
+
+          <!-- 7-day forecast strip -->
+          <section id="forecastSection" aria-label="7-day forecast" class="w-full hidden">
+            <h3 class="text-xs uppercase tracking-widest text-white/75 mb-3 text-center">
+              7-Day Forecast
+            </h3>
+            <div
+              id="forecastList"
+              class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2.5 w-full"
+            ></div>
+          </section>
+        </section>
       </div>
-    </section>
+    </main>
+
     <script src="./src/weather.js" type="module"></script>
   </body>
 </html>
